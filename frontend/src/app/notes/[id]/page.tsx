@@ -90,7 +90,8 @@ export default function NoteDetailPage() {
   const [togglingTemplate, setTogglingTemplate] = useState(false);
   const [isEditingNodes, setIsEditingNodes] = useState(false);
   const [savingNodes, setSavingNodes] = useState(false);
-  const { isLoggedIn, token, _hasHydrated } = useAuthStore();
+  const { isLoggedIn, token, isAdmin, _hasHydrated } = useAuthStore();
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [isMounted, setIsMounted] = useState(false);
 
   useEffect(() => {
@@ -173,7 +174,7 @@ export default function NoteDetailPage() {
       });
   }, []);
 
-  const canEdit = document?.current_user_role === "owner" || document?.current_user_role === "editor";
+  const canEdit = isAdmin || document?.current_user_role === "owner" || document?.current_user_role === "editor";
   const isOwner = document?.current_user_role === "owner";
   const contentBlocksSignature = useMemo(() => JSON.stringify(contentBlocks ?? null), [contentBlocks]);
   const documentBlocksSignature = useMemo(() => JSON.stringify(document?.content_blocks ?? null), [document?.content_blocks]);
@@ -181,11 +182,11 @@ export default function NoteDetailPage() {
   const documentWhiteboardSignature = useMemo(() => JSON.stringify(document?.whiteboard_data ?? null), [document?.whiteboard_data]);
   const hasUnsavedChanges = document
     ? title !== document.title ||
-      summary !== (document.summary || "") ||
-      content !== (document.content_markdown || "") ||
-      visibility !== document.visibility ||
-      contentBlocksSignature !== documentBlocksSignature ||
-      whiteboardSignature !== documentWhiteboardSignature
+    summary !== (document.summary || "") ||
+    content !== (document.content_markdown || "") ||
+    visibility !== document.visibility ||
+    contentBlocksSignature !== documentBlocksSignature ||
+    whiteboardSignature !== documentWhiteboardSignature
     : false;
   // Warn on page leave if unsaved changes exist
   useEffect(() => {
@@ -249,7 +250,12 @@ export default function NoteDetailPage() {
     }
     setPendingQuestionId(null);
     setIsEditing(false);
+    setIsFullscreen(false);
     setPreviewTab("preview");
+  };
+
+  const toggleFullscreen = () => {
+    setIsFullscreen(!isFullscreen);
   };
 
   const handleSaveNodes = async () => {
@@ -425,8 +431,8 @@ export default function NoteDetailPage() {
                       <div className="text-sm text-slate-500 py-2">加载知识大纲中...</div>
                     ) : (
                       <div className="flex flex-wrap items-center gap-2">
-                          {selectedNodeIds.map(nodeId => {
-                            const nodeTitle = topics.find((t) => t.id === nodeId)?.name || `知识点 #${nodeId}`;
+                        {selectedNodeIds.map(nodeId => {
+                          const nodeTitle = topics.find((t) => t.id === nodeId)?.name || `知识点 #${nodeId}`;
                           return (
                             <span key={nodeId} className="flex items-center gap-1 rounded-full border border-sky-500/30 bg-sky-500/10 pl-2.5 pr-1.5 py-1 text-xs text-sky-200">
                               {nodeTitle}
@@ -727,6 +733,7 @@ export default function NoteDetailPage() {
                           <Button
                             onClick={() => {
                               if (isEditing) {
+                                if (isFullscreen) setIsFullscreen(false);
                                 handleSave();
                               } else {
                                 setIsEditing(true);
@@ -738,6 +745,15 @@ export default function NoteDetailPage() {
                             {saving ? "保存中..." : isEditing ? "保存修改" : "✏️ 编辑文档"}
                           </Button>
                           {isEditing && (
+                            <Button
+                              onClick={toggleFullscreen}
+                              variant="outline"
+                              className="border-slate-600 bg-slate-900/40 text-slate-200 hover:bg-slate-800"
+                            >
+                              {isFullscreen ? "退出全屏" : "🗖 全屏编辑"}
+                            </Button>
+                          )}
+                          {isEditing && (
                             <Button onClick={handleCancelEditing} variant="outline" className="border-slate-600 bg-slate-900/40 text-slate-200 hover:bg-slate-800">
                               取消编辑
                             </Button>
@@ -747,46 +763,97 @@ export default function NoteDetailPage() {
                     </div>
                   </div>
 
-                  {isEditing && previewTab === "preview" && (
-                    <div className="space-y-4">
-                      <div className="flex justify-end">
-                        <Button
-                          variant="ghost"
-                          className="text-sky-400 hover:text-sky-300 hover:bg-sky-400/10 text-xs h-8"
-                          onClick={async () => {
-                            if (selectedNodeIds.length === 0) {
-                              setError("请先绑定知识点，方可插入关联题目。");
-                              return;
-                            }
-                            try {
-                              const questions = await api.getQuestionsByNodes(selectedNodeIds);
-                              setAvailableQuestions(questions);
-                              setShowQuestionPicker(true);
-                            } catch {
-                              setError("题目列表加载失败。");
-                            }
-                          }}
-                        >
-                          + 插入题目到光标处
-                        </Button>
-                      </div>
-                      <div className="w-full">
-                        <RichTextEditor
-                          key={`${document.id}:${document.updated_at}`}
-                          initialBlocks={contentBlocks}
-                          initialMarkdown={content}
-                          onChange={(blocks, markdown) => {
-                            setContentBlocks(blocks);
-                            setContent(markdown);
-                          }}
-                          readOnly={!isEditing || !canEdit}
-                          pendingQuestionId={pendingQuestionId}
-                          onQuestionInserted={() => {
-                            setPendingQuestionId(null);
-                            setShowQuestionPicker(false);
-                          }}
-                        />
-                      </div>
+                  {isEditing && (
+                    <div className={isFullscreen
+                      ? "fixed inset-0 z-[100] flex flex-col bg-slate-950 p-6 overscroll-none"
+                      : "space-y-6"
+                    }>
+                      {isFullscreen && (
+                        <div className="flex items-center justify-between mb-4 border-b border-slate-800 pb-4">
+                          <div className="flex flex-col">
+                            <h2 className="text-xl font-bold text-slate-100">{title || "未命名文档"}</h2>
+                            <p className="text-xs text-slate-500">{previewTab === "preview" ? "富文本编辑模式" : "白板编辑模式"}</p>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <Button
+                              onClick={() => setPreviewTab(previewTab === "preview" ? "whiteboard" : "preview")}
+                              variant="outline"
+                              className="border-slate-700 bg-slate-900 text-slate-300 h-9"
+                            >
+                              {previewTab === "preview" ? "🎨 切换到白板" : "📝 切换到正文"}
+                            </Button>
+                            <Button
+                              onClick={handleSave}
+                              disabled={saving}
+                              className="bg-sky-500 text-slate-950 hover:bg-sky-400 h-9 px-6 font-semibold"
+                            >
+                              {saving ? "保存中..." : "保存修改"}
+                            </Button>
+                            <Button
+                              onClick={toggleFullscreen}
+                              variant="ghost"
+                              className="text-slate-400 hover:text-white hover:bg-slate-800"
+                            >
+                              退出全屏 ✕
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+
+                      {previewTab === "preview" && (
+                        <div className={`space-y-4 flex-1 flex flex-col ${isFullscreen ? "min-h-0" : ""}`}>
+                          <div className="flex justify-end shrink-0">
+                            <Button
+                              variant="ghost"
+                              className="text-sky-400 hover:text-sky-300 hover:bg-sky-400/10 text-xs h-8"
+                              onClick={async () => {
+                                if (selectedNodeIds.length === 0) {
+                                  setError("请先绑定知识点，方可插入关联题目。");
+                                  return;
+                                }
+                                try {
+                                  const questions = await api.getQuestionsByNodes(selectedNodeIds);
+                                  setAvailableQuestions(questions);
+                                  setShowQuestionPicker(true);
+                                } catch {
+                                  setError("题目列表加载失败。");
+                                }
+                              }}
+                            >
+                              + 插入题目到光标处
+                            </Button>
+                          </div>
+                          <div className={`w-full flex-1 ${isFullscreen ? "overflow-y-auto" : ""}`}>
+                            <RichTextEditor
+                              key={`${document.id}:${document.updated_at}`}
+                              initialBlocks={contentBlocks}
+                              initialMarkdown={content}
+                              onChange={(blocks, markdown) => {
+                                setContentBlocks(blocks);
+                                setContent(markdown);
+                              }}
+                              readOnly={!isEditing || !canEdit}
+                              pendingQuestionId={pendingQuestionId}
+                              onQuestionInserted={() => {
+                                setPendingQuestionId(null);
+                                setShowQuestionPicker(false);
+                              }}
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      {previewTab === "whiteboard" && (
+                        <div className={`flex-1 ${isFullscreen ? "min-h-0" : "mt-4 rounded-xl border border-slate-800 bg-slate-900/40 p-4 min-h-[500px]"}`}>
+                          <WhiteboardView
+                            key={`${document.id}:${document.updated_at}:whiteboard`}
+                            initialData={whiteboardData}
+                            onChange={(data) => setWhiteboardData(data)}
+                            readOnly={!isEditing || !canEdit}
+                            fullHeight={isFullscreen}
+                          />
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -796,7 +863,7 @@ export default function NoteDetailPage() {
                     </div>
                   )}
 
-                  {previewTab === "whiteboard" && (
+                  {previewTab === "whiteboard" && !isEditing && (
                     <div className={`mt-4 rounded-xl border border-slate-800 bg-slate-900/40 ${isEditing ? "p-4 min-h-[500px]" : "p-6 lg:p-10 min-h-[600px]"}`}>
                       <WhiteboardView
                         key={`${document.id}:${document.updated_at}:whiteboard`}
@@ -853,7 +920,7 @@ export default function NoteDetailPage() {
             </Card>
           </div>
         </div>
-      </div >
-    </div >
+      </div>
+    </div>
   );
 }
